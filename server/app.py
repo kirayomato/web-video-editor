@@ -9,6 +9,8 @@ import hashlib
 import json
 import os
 import re
+import select
+import socket
 import sys
 import threading
 import time
@@ -78,7 +80,7 @@ MAX_RANGE_CHUNK = 8 * 1024 * 1024
 
 # 文件传输期间的连接超时（秒）。客户端 seek 后停止读取但保持连接时，
 # 写会卡在 TCP 零窗口；没有超时的话该线程会一直占着连接。
-MEDIA_IO_TIMEOUT = 20
+MEDIA_IO_TIMEOUT = 3
 
 
 def file_stat(p: str):
@@ -304,6 +306,17 @@ class Handler(BaseHTTPRequestHandler):
                 f.seek(offset)
                 remaining = length
                 while remaining > 0:
+                    # 对端已关闭时 socket 可读，且 HTTP 传输中客户端不会主动发数据；
+                    # 探测到可读就说明旧连接已断（seek/关网页），立刻停传，不等超时。
+                    readable, _, _ = select.select([self.connection], [], [], 0)
+                    if readable:
+                        try:
+                            if self.connection.recv(1, socket.MSG_PEEK) == b"":
+                                self.close_connection = True
+                                break
+                        except OSError:
+                            self.close_connection = True
+                            break
                     chunk = f.read(min(64 * 1024, remaining))
                     if not chunk:
                         break
