@@ -27,10 +27,21 @@ FFPROBE = os.environ.get("FFPROBE_PATH") or shutil.which("ffprobe") or "ffprobe"
 
 IS_WIN = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
+# 后台转码让出 CPU，避免抢占前台交互；FFMPEG_NICE=0 可关闭
+FFMPEG_NICE = int(os.environ.get("FFMPEG_NICE") or 10)
+
+
+def _lower_nice():
+    try:
+        os.nice(FFMPEG_NICE)
+    except OSError:
+        pass
 
 
 def _popen_flags():
-    return {"creationflags": CREATE_NO_WINDOW} if IS_WIN else {}
+    if IS_WIN:
+        return {"creationflags": CREATE_NO_WINDOW}
+    return {"preexec_fn": _lower_nice} if FFMPEG_NICE else {}
 
 
 # ---------- 进程并发控制 ----------
